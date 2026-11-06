@@ -29,9 +29,13 @@ import zoneinfo
 import pandas as pd
 import yfinance as yf
 
+from split_fix import fix_splits
+
 TICKERS = {
     # original 10
     "NVDA": "NVDA", "MU": "MU", "SOXX": "SOXX", "TSLA": "TSLA", "IONQ": "IONQ",
+    # 반도체 3배 레버리지/인버스 ETF
+    "SOXL": "SOXL", "SOXS": "SOXS",
     "NVTS": "NVTS", "SNDK": "SNDK", "PLTR": "PLTR", "RKLB": "RKLB", "BTC": "BTC-USD",
     # 반도체 및 테슬라
     "QCOM": "QCOM", "COHR": "COHR", "AMD": "AMD", "INTC": "INTC", "MRVL": "MRVL",
@@ -209,6 +213,8 @@ def fetch_all(out_dir="data", period="3y"):
             if df.empty:
                 results[name] = ("FAIL", "no completed sessions available")
                 continue
+            # 액면분할·병합 즉시 반영 (야후가 일부 봉만 수정주가로 바꾼 경우 보정)
+            df, split_fixes = fix_splits(df, symbol)
             df.to_csv(f"{out_dir}/{name}.csv")
             note = ""
             if dropped_nan_rows:
@@ -217,6 +223,8 @@ def fetch_all(out_dir="data", period="3y"):
                 note += f" (QUOTE-FILLED {quote_filled_date} from live quote - daily bar lagging)"
             if dropped:
                 note += " (dropped in-progress bar)"
+            if split_fixes:
+                note += " (SPLIT-ADJUSTED: " + ", ".join(split_fixes) + ")"
             results[name] = ("OK", f"{len(df)} rows, last={df.index[-1].date()}" + note)
         except Exception as e:
             results[name] = ("FAIL", str(e))

@@ -13,6 +13,7 @@ failed_tickers = meta.get("failed_tickers", {})
 
 TICKER_LABELS = {
     "NVDA": "엔비디아", "MU": "마이크론", "SOXX": "필라델피아 반도체 ETF",
+    "SOXL": "반도체 3배 레버리지 ETF", "SOXS": "반도체 3배 인버스 ETF",
     "TSLA": "테슬라", "IONQ": "아이온큐", "NVTS": "나비타스 세미컨덕터",
     "SNDK": "샌디스크", "PLTR": "팔란티어", "RKLB": "로켓랩", "BTC": "비트코인",
     "QCOM": "퀄컴", "COHR": "코히런트", "AMD": "AMD", "INTC": "인텔", "MRVL": "마벨 테크놀로지",
@@ -55,6 +56,7 @@ SECTOR_GROUPS = [
     ("크립토 & 연계주", ["BTC", "COIN", "MSTR"]),
     ("섹터 ETF", ["XLV", "XLB", "XLY", "XLF", "XLRE", "XLI", "XLP", "XLK", "XLU", "XLC", "XLE"]),
     ("지수 ETF", ["SPY", "QQQ", "DIA", "IWM"]),
+    ("레버리지 · 인버스 ETF", ["SOXL", "SOXS"]),
 ]
 
 # Korean market convention: red = up/매수, blue = down/매도
