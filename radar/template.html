@@ -434,14 +434,14 @@ function renderLights(){
   ss.onchange=()=>{flt.sort=ss.value; saveF(); renderLights();};
   const q=flt.q.trim().toLowerCase();
   let rows=all.filter(s=> (flt.f==='all' || (flt.f==='today'? s.today.length : s.light===flt.f)) && (!q || s.sym.toLowerCase().includes(q) || (s.name||'').toLowerCase().includes(q)));
-  const gapv=s=> s.plan.kind==='wait' ? Math.abs(s.plan.gap) : -1;
+  const gapv=s=> s.plan.kind==='wait' ? Math.abs(s.plan.gap) : s.plan.kind==='none' ? 1e9 : -1;
   rows.sort((a,b)=> flt.sort==='gap' ? gapv(a)-gapv(b) : flt.sort==='chg' ? b.chg-a.chg : flt.sort==='sym' ? a.sym.localeCompare(b.sym) : (LORDER[a.light]-LORDER[b.light]) || (b.today.length-a.today.length) || gapv(a)-gapv(b));
   const easyM = st.mode==='easy';
   document.getElementById('scrh').innerHTML = easyM
     ? '<tr><th>종목</th><th class="r">현재가</th><th class="r">등락</th><th>레이더 판정</th><th>오늘 신호</th><th class="r">다음 가격</th><th>한 줄 이유</th></tr>'
     : '<tr><th>종목</th><th class="r">현재가</th><th class="r">등락</th><th>상태</th><th>추세</th><th>확신</th><th class="r">조건</th><th class="r">RS</th><th class="r">10일 위/아래</th><th>최근 신호</th></tr>';
   const nameCell=s=>`<td><span class="sym">${s.sym}</span>${s.name?`<span class="nm">${s.name}</span>`:''}</td>`;
-  const nextCell=s=> s.plan.kind==='hold' ? `<td class="r num">손절 ${fmtP(s.plan.stop,s.dp)}</td>` : `<td class="r num">${fmtP(s.plan.entry,s.dp)}<br><span class="sub">${pct(s.plan.gap)}</span></td>`;
+  const nextCell=s=> s.plan.kind==='none' ? `<td class="r"><span class="sub">신호 대기</span></td>` : s.plan.kind==='hold' ? `<td class="r num">손절 ${fmtP(s.plan.stop,s.dp)}</td>` : `<td class="r num">${fmtP(s.plan.entry,s.dp)}<br><span class="sub">${pct(s.plan.gap)}</span></td>`;
   document.getElementById('scrb').innerHTML = rows.length ? rows.map(s=> easyM
     ? `<tr tabindex="0" data-s="${s.sym}" class="${s.sym===cur?'sel':''}">${nameCell(s)}<td class="r num">${fmtP(s.close,s.dp)}</td><td class="r num ${s.chg>=0?'pos':'neg'}">${pct(s.chg)}</td><td><span class="lamp sm ${LKEY[s.light]}">${s.light}</span></td><td>${s.todayK.map((k,j)=>`<span class="sig S-${k}">${s.today[j]}</span>`).join(' ')||'<span class="sub">–</span>'}</td>${nextCell(s)}<td class="why">${shortWhy(s.why)}</td></tr>`
     : `<tr tabindex="0" data-s="${s.sym}" class="${s.sym===cur?'sel':''}">${nameCell(s)}<td class="r num">${fmtP(s.close,s.dp)}</td><td class="r num ${s.chg>=0?'pos':'neg'}">${pct(s.chg)}</td><td>${s.state}</td><td><b>${s.grade}</b></td><td>${s.conv}</td><td class="r num">${s.nchk}/9</td><td class="r num">${s.rs==null?'–':pct(s.rs)}</td><td class="r num"><span class="pos">${s.up10}%</span> / <span class="neg">${s.dn10}%</span></td><td>${s.lastSig?`<span class="sig S-${s.lastSig.k}">${s.lastSig.name}</span> <span class="sub num">${s.lastSig.t.slice(5).replace('-','/')}</span>`:'–'}</td></tr>`).join('')
@@ -457,7 +457,7 @@ function renderDhead(){
 function renderEasySide(){
   const e=D[cur].easy, d=D[cur].dash, P=e.plan, B=D._base[cur];
   const yes=e.checks.filter(c=>c[1]).length;
-  const verdict = yes===3 ? '3개 모두 ‘예’입니다. 매수 신호가 뜨면 계획대로 들어갈 수 있는 상태입니다.' : `3개 중 ${yes}개만 ‘예’입니다. 지금은 사는 때가 아니라 기다리는 때입니다.`;
+  const verdict = P.kind==='hold' ? (yes===3 ? '매수 신호가 나온 뒤 계획대로 가고 있습니다. 아래 손절 가격만 지키면 됩니다.' : `매수 신호는 나왔지만 추세 조건이 3개 중 ${yes}개만 맞습니다. 손절 가격을 꼭 지키고 비중은 작게 가져가는 자리입니다.`) : yes===3 ? '3개 모두 ‘예’입니다. 매수 신호가 뜨면 계획대로 들어갈 수 있는 상태입니다.' : `3개 중 ${yes}개만 ‘예’입니다. 지금은 사는 때가 아니라 기다리는 때입니다.`;
   const recRow=(k,label)=>{ const r=e.record[k]; if(!r||!r.n) return `<div><span class="sig S-${k}">${label}</span><span class="sub">이 기간엔 나온 적이 없습니다</span></div>`;
     const what = (k==='buy'||k==='add') ? '10일 뒤 올랐음' : '10일 뒤 더 내렸음';
     return `<div><span class="sig S-${k}">${label}</span><span><b class="num">${r.n}번 중 ${r.good}번</b> ${what} <span class="sub num">(평균 ${pct(r.avg)})</span></span></div>`; };
@@ -468,20 +468,23 @@ function renderEasySide(){
       <ul class="qa">${e.checks.map(c=>`<li><span class="yn ${c[1]?'y':'n'}">${c[1]?'예':'아니오'}</span><span>${c[0]}<small class="num">${c[2]}</small></span></li>`).join('')}</ul>
       <p class="verdict">${verdict}</p></div>
     <div class="es-sec"><h3>${P.title}</h3>
+      ${P.kind==='none' ? `<p class="es-reason">아직 매수 신호가 없어서 매수 검토 가격을 미리 정하지 않습니다. 하락 추세에서 멀리 떨어진 가격을 걸어 두는 건 의미가 없기 때문입니다.</p>
+      <dl class="plan"><dt>단기 추세 회복선 (21일선)</dt><dd><span class="pk" style="color:${css('--ma21')}">${fmtP(P.watch)}</span><br><span class="sub num">지금보다 ${pct(P.wgap)}</span></dd></dl>
+      <p class="note">매수 신호가 뜨는 날, 그날 종가를 진입가로 잡고 손절가·목표가를 이 칸에 바로 띄웁니다.</p>` : `
       <dl class="plan">
         <dt>${hold?'매수한 가격':'매수 검토 가격'}</dt><dd><span class="pk" style="color:${css('--accent')}">${fmtP(P.entry)}</span>${hold?'':`<br><span class="sub num">지금보다 ${pct(P.gap)}</span>`}</dd>
-        <dt>손절 가격</dt><dd><span class="pk" style="color:${css('--dn')}">${fmtP(P.stop)}</span></dd>
+        <dt>손절 가격</dt><dd><span class="pk" style="color:${css('--dn')}">${fmtP(P.stop)}</span>${hold?`<br><span class="sub num">매수가보다 ${pct((P.stop/P.entry-1)*100)}</span>`:''}</dd>
         <dt>목표 가격</dt><dd><span class="pk" style="color:${css('--up')}">${fmtP(P.target)}</span></dd>
         <dt>손익비</dt><dd class="num">1 : ${P.rr}</dd>
       </dl>
-      <p class="note">${hold?'종가가 손절 가격 아래로 마감하면 정리합니다. 목표 가격에 닿으면 일부를 팔고 손절을 매수 가격으로 올립니다.':'종가가 매수 검토 가격 위로 마감하는 것을 먼저 확인합니다. 손절·목표 가격은 실제로 산 다음에만 쓰는 값입니다. 증권사 앱에 매수 검토 가격 알림을 걸어 두세요.'}</p></div>
+      <p class="note">${hold?'종가가 손절 가격 아래로 마감하면 정리합니다. 목표 가격에 닿으면 일부를 팔고 손절을 매수 가격으로 올립니다.':'종가가 매수 검토 가격 위로 마감하는 것을 먼저 확인합니다. 손절·목표 가격은 실제로 산 다음에만 쓰는 값입니다. 증권사 앱에 매수 검토 가격 알림을 걸어 두세요.'}</p>`}</div>
     <div class="es-sec"><h3>이 신호들, 실제로 맞았을까?</h3>
       <div class="rec">${recRow('buy','매수')}${recRow('add','추가 매수')}${recRow('trim','일부 익절')}${recRow('sell','매도')}</div>
       <p class="note">2025년 4월 ~ 2026년 10월 ${cur} 일봉 기준입니다. 같은 기간 아무 날이나 샀어도 10일 뒤 오른 비율이 ${Math.round(B.up*100)}%였습니다. 횟수가 적어서 참고만 하세요.</p></div>`;
 }
 function renderEasyLog(){
   const sig=D[cur].easy.signals.slice().reverse();
-  document.getElementById('elog').innerHTML = sig.length ? sig.map(x=>`<tr tabindex="0" data-t="${x.t}"><td class="num" style="white-space:nowrap">${x.t.slice(2).replace(/-/g,'.')}</td><td><span class="sig S-${x.k}">${x.name}</span></td><td class="r num ${x.f10>0?'pos':x.f10<0?'neg':''}">${x.f10==null?'아직':pct(x.f10)}</td><td class="d">${D[cur].easy.sdesc[x.k]}</td></tr>`).join('')
+  document.getElementById('elog').innerHTML = sig.length ? sig.map(x=>`<tr tabindex="0" data-t="${x.t}"><td class="num" style="white-space:nowrap">${x.t.slice(2).replace(/-/g,'.')}</td><td><span class="sig S-${x.k}">${x.name}</span></td><td class="r num ${x.f10>0?'pos':x.f10<0?'neg':''}">${x.f10==null?'아직':pct(x.f10)}</td><td class="d">${x.k==='buy'?x.why:D[cur].easy.sdesc[x.k]}</td></tr>`).join('')
     : '<tr><td colspan="4" class="sub">이 기간에는 쉬운 신호가 나오지 않았습니다.</td></tr>';
   document.querySelectorAll('#elog tr[tabindex]').forEach(tr=>{ const go=()=>focusDate(tr.dataset.t);
     tr.addEventListener('click',go); tr.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();go();}}); });
@@ -518,7 +521,7 @@ function drawEasy(){
   if(!isFinite(lo)){ lo=c[n-1][3]; hi=c[n-1][2]; }
   const rng0=hi-lo;
   for(const k of ['e21','s200']) for(let i=f;i<=Math.min(t,n-1);i++){ const v=S[k][i]; if(v!=null&&v>lo-rng0*.5&&v<hi+rng0*.5){ lo=Math.min(lo,v); hi=Math.max(hi,v);} }
-  if(t>=n-1) for(const v of [P.entry,P.stop,P.target]){ lo=Math.min(lo,v); hi=Math.max(hi,v); }
+  if(t>=n-1) for(const v of [P.entry,P.stop,P.target]){ if(v==null) continue; lo=Math.min(lo,v); hi=Math.max(hi,v); }
   const pad=(hi-lo)*0.07||1; lo-=pad; hi+=pad;
   const Y=v=>10+(hi-v)/(hi-lo)*(priceH-10);
   geo={X,Y,bw,f,t,n,plotW,padL,priceH,lo,hi,W,H,AX};
@@ -536,7 +539,7 @@ function drawEasy(){
   poly(S.s200, css('--ma200'), 2.5); poly(S.e21, css('--ma21'), 2.2);
   // plan zone
   const x0=X(n-1)+bw*.5, x1=Math.min(W-AX, X(n-1+18));
-  if(x1>x0){ const yE=Y(P.entry), yS=Y(P.stop), yT=Y(P.target);
+  if(x1>x0 && P.entry!=null){ const yE=Y(P.entry), yS=Y(P.stop), yT=Y(P.target);
     ctx.fillStyle=col.up; ctx.globalAlpha=.13; ctx.fillRect(x0,Math.min(yE,yT),x1-x0,Math.abs(yE-yT));
     ctx.fillStyle=col.dn; ctx.fillRect(x0,Math.min(yE,yS),x1-x0,Math.abs(yE-yS)); ctx.globalAlpha=1;
     const hl=(y,color,dash,w)=>{ ctx.strokeStyle=color; ctx.lineWidth=w; ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(x0,y); ctx.lineTo(x1,y); ctx.stroke(); ctx.setLineDash([]); };
@@ -564,7 +567,7 @@ function drawEasy(){
   if(hoverI!=null && hoverI>=f && hoverI<=t){ const x=X(hoverI); ctx.strokeStyle=col.txt; ctx.globalAlpha=.6; ctx.setLineDash([3,3]); ctx.beginPath(); ctx.moveTo(x,10); ctx.lineTo(x,H-BX); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha=1; }
   ctx.restore();
   // right-axis tags
-  const tags=[[c[n-1][4], c[n-1][4]>=c[n-2][4]?col.up:col.dn, '지금'],[P.entry,col.acc,''],[P.target,col.up,''],[P.stop,col.dn,'']];
+  const tags=[[c[n-1][4], c[n-1][4]>=c[n-2][4]?col.up:col.dn, '지금'],[P.entry,col.acc,''],[P.target,col.up,''],[P.stop,col.dn,'']].filter(x=>x[0]!=null);
   const e21=S.e21[n-1], s200=S.s200[n-1];
   if(e21!=null) tags.push([e21,css('--ma21'),'21일선']); if(s200!=null) tags.push([s200,css('--ma200'),'200일선']);
   ctx.font='600 11px "IBM Plex Mono", monospace'; ctx.textAlign='left'; ctx.textBaseline='middle';
@@ -717,7 +720,7 @@ function hover(t){
   if(t===lastHover) return; lastHover=t;
   const k=c.find(x=>x[0]===t); if(!k){box.innerHTML=`<b class="num">${t}</b> ${st.mode==='easy'?'앞으로의 계획 구간':'시나리오 구간 (아직 오지 않은 날짜)'}`; return;}
   if(st.mode==='easy'){ const i=c.indexOf(k), prev=c[i-1], ch=prev?(k[4]/prev[4]-1)*100:0; const sg=D[cur].easy.signals.filter(x=>x.t===t);
-    box.innerHTML=`<b class="num">${t}</b><span class="num">종가 <b>${fmtP(k[4])}</b> <span class="${ch>=0?'pos':'neg'}">${pct(ch)}</span></span>` + (sg.length? sg.map(x=>`<span class="sig S-${x.k}">${x.name}</span><span>${D[cur].easy.sdesc[x.k]}</span>`).join('') : '<span>이 날은 신호가 없습니다</span>'); return; }
+    box.innerHTML=`<b class="num">${t}</b><span class="num">종가 <b>${fmtP(k[4])}</b> <span class="${ch>=0?'pos':'neg'}">${pct(ch)}</span></span>` + (sg.length? sg.map(x=>`<span class="sig S-${x.k}">${x.name}</span><span>${x.k==='buy'?x.why:D[cur].easy.sdesc[x.k]}</span>`).join('') : '<span>이 날은 신호가 없습니다</span>'); return; }
   const evs=D[cur].events.filter(e=>e.t===t);
   const i=c.indexOf(k); const prev=c[i-1]; const ch=prev?(k[4]/prev[4]-1)*100:0;
   box.innerHTML = `<b class="num">${t}</b><span class="num">시 ${fmt(k[1])}</span><span class="num">고 ${fmt(k[2])}</span><span class="num">저 ${fmt(k[3])}</span><span class="num">종 <b>${fmt(k[4])}</b> <span class="${ch>=0?'pos':'neg'}">${pct(ch)}</span></span><span class="num">거래량 ${(k[5]/1000).toFixed(1)}M</span>` + evs.map(e=>`<span class="tag" style="border-color:${colorOf(e)}">${e.text}</span>`).join('');

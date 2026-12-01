@@ -89,6 +89,7 @@ def run(sym, df, bench=None):
     GREEN, RED, BLUE, AMBER, VIOLET, GREY = '#1f9d6a', '#d6455d', '#2f6fde', '#d98a1c', '#8a4fd8', '#7b8794'
     state, entry, stop, tp1, tp2, lvl, ei = '관찰', None, None, None, None, None, None
     pyr, f8, f14, f21, hitTP1, hitTP2 = 0, False, False, False, False, False
+    armed, ckind = True, None  # armed: 21일선 위를 한 번이라도 밟아야 이평 청산 규칙을 켬
     cool = {}
     def ok(key, i, gap):
         if i - cool.get(key, -999) >= gap:
@@ -99,6 +100,7 @@ def run(sym, df, bench=None):
     msell_i = None
     pat_done = set(); w_done = set()
     trail = []
+    nxt_level = None
 
     start = 60
     for i in range(start, n):
@@ -142,28 +144,30 @@ def run(sym, df, bench=None):
                    and C[i] > H[i - 1] and C[i] > df.e55.iat[i])
         if state == '관찰' and level and C[i] > level and C[i - 1] <= level and (df.vr20.iat[i] >= 1.0 or bigbar) and C[i] > df.e21.iat[i] and C[i] > df.e55.iat[i]:
             state, entry, lvl, ei = '보유', C[i], level, i
+            armed, ckind = True, 'bo'
             stop = min(L[i], C[i] - 1.5 * a)
             R = entry - stop; tp1, tp2 = entry + 2 * R, entry + 3.5 * R
             pyr, f8, f14, f21, hitTP1, hitTP2 = 0, False, False, False, False, False
             add(i, 'bo', '돌파 진입', 'entry', 'belowBar', GREEN,
-                f'종가가 저항 {level:,.{DP}f}를 거래량 {df.vr.iat[i]:.1f}배로 넘었습니다. 진입 {entry:,.{DP}f} · 손절 {stop:,.{DP}f} · TP1 {tp1:,.{DP}f} · TP2 {tp2:,.{DP}f} (손익비 1:2 / 1:3.5).',
+                f'종가가 저항 {level:,.{DP}f}를 거래량 {df.vr.iat[i]:.1f}배로 넘었습니다. 진입 {entry:,.{DP}f} · 손절 {stop:,.{DP}f} · 1차 목표 {tp1:,.{DP}f} · 2차 목표 {tp2:,.{DP}f} (손익비 1:2 / 1:3.5).',
                 extra=dict(entry=entry, stop=stop, tp1=tp1, tp2=tp2, level=level))
         elif reclaim:
             state, entry, lvl, ei = '보유', C[i], df.e21.iat[i], i
+            armed, ckind = True, 'reclaim'
             stop = max(min(L[i - 4:i + 1]), C[i] - 2.5 * a)
             R = entry - stop; tp1, tp2 = entry + 2 * R, entry + 3.5 * R
             pyr, f8, f14, f21, hitTP1, hitTP2 = 0, False, False, False, False, False
             add(i, 'reclaim', '21일선 회복 매수', 'entry', 'belowBar', GREEN,
-                f'21일선 아래에서 쉬던 가격이 다시 21일선({df.e21.iat[i]:,.{DP}f}) 위로, 전일 고가 위에서 마감했습니다. 200일선과 55일선 위에 있을 때만 냅니다. 진입 {entry:,.{DP}f} · 손절 {stop:,.{DP}f} · TP1 {tp1:,.{DP}f} · TP2 {tp2:,.{DP}f}.',
+                f'21일선 아래에서 쉬던 가격이 다시 21일선({df.e21.iat[i]:,.{DP}f}) 위로, 전일 고가 위에서 마감했습니다. 200일선과 55일선 위에 있을 때만 냅니다. 진입 {entry:,.{DP}f} · 손절 {stop:,.{DP}f} · 1차 목표 {tp1:,.{DP}f} · 2차 목표 {tp2:,.{DP}f}.',
                 extra=dict(entry=entry, stop=stop, tp1=tp1, tp2=tp2, level=lvl))
         elif state in ('보유', '관리'):
             R = entry - stop if entry > stop else a
             # SR flip
-            if 2 <= i - ei <= 10 and L[i] <= lvl + 0.3 * a and C[i] > lvl and ok('srf', i, 15):
+            if ckind == 'bo' and 2 <= i - ei <= 10 and L[i] <= lvl + 0.3 * a and C[i] > lvl and ok('srf', i, 15):
                 add(i, 'srflip', 'SR flip', 'entry', 'belowBar', GREEN,
                     f'돌파했던 저항 {lvl:,.{DP}f}까지 되밀린 뒤 그 위에서 마감했습니다. 저항이 지지로 바뀐 걸 확인한 2차 진입 자리입니다.')
             # failed breakout
-            if i - ei <= 15 and C[i] < lvl - 0.5 * a:
+            if ckind == 'bo' and i - ei <= 15 and C[i] < lvl - 0.5 * a:
                 add(i, 'bofail', '돌파 청산', 'exit', 'aboveBar', RED,
                     f'돌파 후 {i-ei}봉 만에 저항선 {lvl:,.{DP}f} 아래로 다시 밀려 마감했습니다. 실패한 돌파는 빠르게 정리하는 규칙입니다.')
                 state = '관찰'; continue_exit = True
@@ -187,17 +191,18 @@ def run(sym, df, bench=None):
                 if gainR >= 1.5 and H[i] > df.bbU.iat[i] and ok('trim', i, 8):
                     add(i, 'trim', '부분익절 고려', 'exit', 'aboveBar', VIOLET,
                         f'진입 대비 {gainR:.1f}R 수익에 시그마 밴드 상단 {df.bbU.iat[i]:,.{DP}f}를 넘었습니다. 일부 Trim하고 눌림에서 다시 싣는 구간입니다.', 'circle')
-                # EMA exits
-                if C[i] < df.e8.iat[i] and not f8:
+                # EMA exits (21일선 아래에서 잡은 역추세 진입은 21일선 위를 한 번 밟은 뒤부터 적용)
+                if not armed and C[i] > df.e21.iat[i]: armed = True
+                if armed and C[i] < df.e8.iat[i] and not f8:
                     f8 = True
                     add(i, 'x8', '8선 이탈', 'exit', 'aboveBar', GREY, '8일선 아래 마감. 단기 탄력이 꺾였다는 첫 경고입니다.', 'circle')
-                if C[i] > df.e8.iat[i] and f8 and not f14:
+                if armed and C[i] > df.e8.iat[i] and f8 and not f14:
                     f8 = False
                     add(i, 'r8', '8선 회복', 'entry', 'belowBar', GREY, '8일선을 다시 회복했습니다.', 'circle')
-                if C[i] < df.e14.iat[i] and not f14:
+                if armed and C[i] < df.e14.iat[i] and not f14:
                     f14 = True
                     add(i, 'x14', '분할청산 · 14선', 'exit', 'aboveBar', RED, '14일선 이탈 마감. 보유 물량 일부를 정리하는 트레일링 규칙입니다.')
-                if C[i] < df.e21.iat[i] and not f21:
+                if armed and C[i] < df.e21.iat[i] and not f21:
                     f21 = True
                     add(i, 'x21', '분할청산 · 21선', 'exit', 'aboveBar', RED, '21일선 이탈 마감. 중기 추세 기준선이 깨져 비중을 크게 줄이는 자리입니다.')
                 if f14 and C[i] > df.e8.iat[i] and df.e8.iat[i] > df.e14.iat[i]:
@@ -234,10 +239,31 @@ def run(sym, df, bench=None):
                 peg['done'] = True
             elif not peg['retr'] and L[i] <= peg['f382'] and L[i] >= peg['f618'] - 0.3 * a and C[i] > peg['f618'] and C[i] > O[i]:
                 peg['retr'] = True
-                add(i, 'pegrt', 'PEG 되돌림 매수', 'entry', 'belowBar', GREEN,
-                    f'갭의 38.2~61.8% 구간({peg["f618"]:,.{DP}f}~{peg["f382"]:,.{DP}f})까지 메운 뒤 양봉으로 받쳤습니다. 추세 좋은 갭은 절반쯤 메우고 다시 갑니다.')
+                if state == '관찰':
+                    state, entry, lvl, ei = '보유', C[i], peg['f618'], i
+                    armed, ckind = C[i] > df.e21.iat[i], 'peg'
+                    stop = max(peg['base'], min(L[i], peg['f618']) - 0.3 * a)
+                    if stop >= entry: stop = entry - a
+                    R = entry - stop; tp1, tp2 = entry + 2 * R, entry + 3.5 * R
+                    pyr, f8, f14, f21, hitTP1, hitTP2 = 0, False, False, False, False, False
+                    add(i, 'pegrt', 'PEG 되돌림 매수', 'entry', 'belowBar', GREEN,
+                        f'갭의 38.2~61.8% 구간({peg["f618"]:,.{DP}f}~{peg["f382"]:,.{DP}f})까지 메운 뒤 양봉으로 받쳤습니다. 진입 {entry:,.{DP}f} · 손절 {stop:,.{DP}f} · 1차 목표 {tp1:,.{DP}f} · 2차 목표 {tp2:,.{DP}f}.',
+                        extra=dict(entry=entry, stop=stop, tp1=tp1, tp2=tp2))
+                else:
+                    add(i, 'pegrt_h', 'PEG 되돌림 지지', 'peg', 'belowBar', GREEN,
+                        f'보유 중 갭의 38.2~61.8% 구간({peg["f618"]:,.{DP}f}~{peg["f382"]:,.{DP}f})에서 양봉으로 받쳤습니다.', 'circle')
             elif peg['retr'] and C[i] > max(H[peg['i']:i]):
-                add(i, 'pegrb', 'PEG 재돌파', 'entry', 'belowBar', GREEN, 'PEG 이후 고점을 종가로 다시 넘었습니다.')
+                if state == '관찰':
+                    state, entry, lvl, ei = '보유', C[i], max(H[peg['i']:i]), i
+                    armed, ckind = C[i] > df.e21.iat[i], 'peg'
+                    stop = max(min(L[i - 4:i + 1]), C[i] - 2.5 * a)
+                    R = entry - stop; tp1, tp2 = entry + 2 * R, entry + 3.5 * R
+                    pyr, f8, f14, f21, hitTP1, hitTP2 = 0, False, False, False, False, False
+                    add(i, 'pegrb', 'PEG 재돌파', 'entry', 'belowBar', GREEN,
+                        f'PEG 이후 고점을 종가로 다시 넘었습니다. 진입 {entry:,.{DP}f} · 손절 {stop:,.{DP}f} · 1차 목표 {tp1:,.{DP}f} · 2차 목표 {tp2:,.{DP}f}.',
+                        extra=dict(entry=entry, stop=stop, tp1=tp1, tp2=tp2))
+                else:
+                    add(i, 'pegrb_h', 'PEG 재돌파', 'peg', 'belowBar', GREEN, '보유 중 PEG 이후 고점을 종가로 다시 넘었습니다.', 'circle')
                 peg['done'] = True
         # --- momentum
         hst = df['hist'].values
@@ -298,9 +324,10 @@ def run(sym, df, bench=None):
                 w_done.add((p1, p3))
                 add(i, 'm', 'M 이탈', 'pattern', 'aboveBar', VIOLET, f'쌍봉({H[p1]:,.{DP}f} / {H[p3]:,.{DP}f}) 후 넥라인 {L[p2]:,.{DP}f} 이탈.', 'square')
         trail.append(state)
+        nxt_level = level
 
     return df, ev, hs, ls, dict(state=state, entry=entry, stop=stop, tp1=tp1, tp2=tp2, lvl=lvl, ei=ei,
-                                hitTP1=hitTP1, f8=f8, f14=f14, f21=f21, pyr=pyr, peg=peg)
+                                hitTP1=hitTP1, f8=f8, f14=f14, f21=f21, pyr=pyr, peg=peg, ckind=ckind, nxt=nxt_level)
 
 def weekly_up(df):
     w = df.set_index('date').c.resample('W-FRI').last().dropna()
@@ -384,14 +411,19 @@ def easy(sym, r, st_raw):
         entry, stop, tgt = d['entry'], d['stop'], d['tp2'] if st_raw.get('hitTP1') else d['tp1']
         lastbuy = next((x for x in reversed(sig) if x['k'] == 'buy'), None)
         reason = f"{lastbuy['t'][5:].replace('-', '/') if lastbuy else '최근'} 매수 신호 이후 보유 중입니다. 종가가 손절가 {stop:,.{DP}f} 아래로 내려가면 매도합니다."
+        if c < s200:
+            reason += f" 200일선({s200:,.{DP}f}) 아래에서 나온 반등 매수라 평소보다 비중을 작게 잡는 자리입니다."
         plan = dict(kind='hold', entry=entry, stop=stop, target=tgt, title='지금 진행 중인 계획')
     else:
-        trig = round(max(e21, r['levels']['U']) if c > s200 else max(s200, e21), 2)
+        trig = round(max(e21, r['levels']['U']), 2)
         stop = round(trig - 2 * atr, 2); tgt = round(trig + 4 * atr, 2)
         plan = dict(kind='wait', entry=trig, stop=stop, target=tgt, title='다음 매수 계획 (아직 진입 전)')
         if c < s200:
+            # 200일선 아래에선 미리 매수 검토가를 주지 않는다. 매수 신호가 뜨는 날 진입가·손절가를 그 자리에서 정한다.
             light = '위험'
-            reason = f"장기 추세선인 200일선({s200:,.{DP}f}) 아래에 있습니다. 하락 추세에서는 매수 신호를 기다리지 않습니다."
+            plan = dict(kind='none', entry=None, stop=None, target=None, title='매수 신호 대기 중', watch=round(e21, 2))
+            reason = (f"장기 추세선인 200일선({s200:,.{DP}f}) 아래에 있어 지금은 매수 검토 가격을 미리 정하지 않습니다. "
+                      f"매수 신호가 뜨는 날 그 종가를 진입가로, 손절가를 함께 바로 표시합니다. 단기 추세 회복선은 21일선 {e21:,.{DP}f}입니다.")
         elif c < e21:
             light = '관망'
             tail = f" {recent_sell[-1]['t'][5:].replace('-', '/')}에 매도 신호도 나왔습니다." if recent_sell else ''
@@ -402,8 +434,12 @@ def easy(sym, r, st_raw):
         else:
             light = '관망'
             reason = f"방향이 정해지지 않았습니다. {trig:,.{DP}f} 위로 올라올 때까지 기다립니다."
-    plan['rr'] = round((plan['target'] - plan['entry']) / (plan['entry'] - plan['stop']), 1) if plan['entry'] > plan['stop'] else None
-    plan['gap'] = round((plan['entry'] / c - 1) * 100, 1)
+    if plan['entry'] is not None:
+        plan['rr'] = round(float(plan['target'] - plan['entry']) / float(plan['entry'] - plan['stop']), 1) if plan['entry'] > plan['stop'] else None
+        plan['gap'] = round(float(plan['entry'] / c - 1) * 100, 1)
+    else:
+        plan['rr'] = None; plan['gap'] = None
+        plan['wgap'] = round(float(plan['watch'] / c - 1) * 100, 1)
     return dict(light=light, reason=reason, checks=[[a, bool(b), t] for a, b, t in checks], plan=plan, signals=sig, record=rec, sdesc=SDESC)
 
 def build_all(data, log=print):
