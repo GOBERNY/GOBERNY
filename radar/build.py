@@ -95,7 +95,8 @@ def main():
             json.dump(r, fh, ensure_ascii=False, separators=(',', ':'))
     from collections import Counter
     asof = Counter(s['last'] for s in summary).most_common(1)[0][0]
-    idx = dict(asof=asof, summary=summary, _stats=res['_stats'], _base=res['_base'])
+    import time
+    idx = dict(asof=asof, built=time.strftime('%Y%m%d%H%M%S'), summary=summary, _stats=res['_stats'], _base=res['_base'])
     tpl = open(os.path.join(HERE, 'template.html'), encoding='utf-8').read()
     html = tpl.replace('/*DATA*/', json.dumps(idx, ensure_ascii=False, separators=(',', ':')))
     open(os.path.join(outdir, 'radar.html'), 'w', encoding='utf-8').write(html)

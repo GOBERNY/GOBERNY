@@ -473,7 +473,7 @@ function renderEasySide(){
       <p class="note">매수 신호가 뜨는 날, 그날 종가를 진입가로 잡고 손절가·목표가를 이 칸에 바로 띄웁니다.</p>` : `
       <dl class="plan">
         <dt>${hold?'매수한 가격':'매수 검토 가격'}</dt><dd><span class="pk" style="color:${css('--accent')}">${fmtP(P.entry)}</span>${hold?'':`<br><span class="sub num">지금보다 ${pct(P.gap)}</span>`}</dd>
-        <dt>손절 가격</dt><dd><span class="pk" style="color:${css('--dn')}">${fmtP(P.stop)}</span>${hold?`<br><span class="sub num">매수가보다 ${pct((P.stop/P.entry-1)*100)}</span>`:''}</dd>
+        <dt>손절 가격</dt><dd><span class="pk" style="color:${css('--dn')}">${fmtP(P.stop)}</span>${hold?`<br><span class="sub num">${P.stop>=P.entry?'1차 목표 도달 · 손절을 매수가로 올림':'매수가보다 '+pct((P.stop/P.entry-1)*100)}</span>`:''}</dd>
         <dt>목표 가격</dt><dd><span class="pk" style="color:${css('--up')}">${fmtP(P.target)}</span></dd>
         <dt>손익비</dt><dd class="num">1 : ${P.rr}</dd>
       </dl>
@@ -741,7 +741,7 @@ function focusDate(t){
 let loadingSym=null;
 async function ensure(sym){
   if(D[sym]) return true;
-  try{ const r=await fetch('t/'+(SUM[sym].file||encodeURIComponent(sym))+'.json'); if(!r.ok) throw new Error(r.status); D[sym]=await r.json(); return true; }
+  try{ const r=await fetch('t/'+(SUM[sym].file||encodeURIComponent(sym))+'.json?v='+encodeURIComponent(IDX.built||IDX.asof),{cache:'no-cache'}); if(!r.ok) throw new Error(r.status); D[sym]=await r.json(); return true; }
   catch(e){ return false; }
 }
 function renderAll(keep){
